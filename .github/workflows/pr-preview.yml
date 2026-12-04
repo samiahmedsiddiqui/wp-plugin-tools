@@ -1,9 +1,17 @@
 ##
-# Posts a WordPress Playground link on a pull request, with the pull request's
-# version of the plugin installed and activated.
+# Adds a WordPress Playground button to a pull request, with the pull request's
+# version of the plugin installed and activated, using WordPress's own
+# action-wp-playground-pr-preview.
 #
 # `.wp-plugin-tools.json` can set `preview.landingPage` (default: Plugins
-# screen) and `preview.setupPhp` (PHP run once to add sample content).
+# screen), `preview.setupPhp` (PHP run once to add sample content),
+# `preview.description` (text under the button), and `preview.mode`
+# (`append-to-description`, the default, or `comment`).
+#
+# Called on `pull_request_target`, so fork and Dependabot pull requests get a
+# token that can update the pull request. That's safe here because no pull
+# request code is checked out or run: the config comes from the base branch,
+# and Playground fetches the pull request branch in the reviewer's browser.
 ##
 name: Playground preview
 
@@ -14,14 +22,15 @@ permissions: {}
 
 jobs:
   preview:
-    name: Add Playground preview link
+    name: Add Playground preview button
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # Lets the job post and update the preview comment.
+      # Lets the action update the pull request description or comment.
       pull-requests: write
 
     steps:
+      # The base branch's config only; never the pull request's code.
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -30,66 +39,66 @@ jobs:
           sparse-checkout-cone-mode: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
-      - name: Post the Playground preview link
-        uses: actions/github-script@v9
+      - name: Build the blueprint
+        id: blueprint
         env:
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          HEAD_REPO_URL: ${{ github.event.pull_request.head.repo.clone_url }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        with:
-          script: |
-            const fs = require( 'fs' );
-            const { owner, repo } = context.repo;
-            const issue_number = context.payload.pull_request.number;
-            const marker = '<!-- playground-preview -->';
+        run: |
+          node <<'NODE'
+          const fs = require( 'fs' );
+          const config = fs.existsSync( '.wp-plugin-tools.json' ) ? JSON.parse( fs.readFileSync( '.wp-plugin-tools.json', 'utf8' ) ) : {};
+          const preview = config.preview || {};
+          const slug = config.slug || process.env.GITHUB_REPOSITORY.split( '/' )[ 1 ];
+          const setup = Array.isArray( preview.setupPhp ) ? preview.setupPhp.join( ' ' ) : preview.setupPhp;
 
-            const config = fs.existsSync( '.wp-plugin-tools.json' ) ? JSON.parse( fs.readFileSync( '.wp-plugin-tools.json', 'utf8' ) ) : {};
-            const preview = config.preview || {};
-            const slug = config.slug || repo;
-            const setup = Array.isArray( preview.setupPhp ) ? preview.setupPhp.join( ' ' ) : preview.setupPhp;
-
-            const steps = [
-              {
-                step: 'installPlugin',
-                pluginData: {
-                  resource: 'git:directory',
-                  url: `https://github.com/${ process.env.HEAD_REPO }.git`,
-                  ref: process.env.HEAD_REF,
-                  path: '/',
-                },
-                options: { activate: true, targetFolderName: slug },
+          const steps = [
+            {
+              step: 'installPlugin',
+              pluginData: {
+                resource: 'git:directory',
+                url: process.env.HEAD_REPO_URL,
+                ref: process.env.HEAD_REF,
+                refType: 'branch',
+                path: '/',
               },
-              { step: 'login', username: 'admin' },
-            ];
-            if ( setup ) {
-              steps.push( { step: 'runPHP', code: `<?php require '/wordpress/wp-load.php'; ${ setup }` } );
-            }
+              options: { activate: true, targetFolderName: slug },
+            },
+            { step: 'login', username: 'admin' },
+          ];
+          if ( setup ) {
+            steps.push( { step: 'runPHP', code: `<?php require '/wordpress/wp-load.php'; ${ setup }` } );
+          }
 
-            const blueprint = {
-              $schema: 'https://playground.wordpress.net/blueprint-schema.json',
-              landingPage: preview.landingPage || '/wp-admin/plugins.php',
-              preferredVersions: { php: '8.3', wp: 'latest' },
-              steps,
-            };
+          const blueprint = {
+            $schema: 'https://playground.wordpress.net/blueprint-schema.json',
+            landingPage: preview.landingPage || '/wp-admin/plugins.php',
+            preferredVersions: { php: '8.3', wp: 'latest' },
+            steps,
+          };
+          const description = preview.description || 'Logs in as admin with this pull request\'s version of the plugin active.';
+          const mode = preview.mode === 'comment' ? 'comment' : 'append-to-description';
 
-            // Brackets are encoded too, so they can't end the Markdown link early.
-            const url = 'https://playground.wordpress.net/?blueprint-url=data:application/json,' +
-              encodeURIComponent( JSON.stringify( blueprint ) ).replace( /\(/g, '%28' ).replace( /\)/g, '%29' );
+          // Random delimiters, so no config value can end an output early.
+          const delimiter = `EOF_${ require( 'crypto' ).randomUUID() }`;
+          const out = [
+            `blueprint=${ JSON.stringify( blueprint ) }`,
+            `mode=${ mode }`,
+            `template<<${ delimiter }`,
+            '{{PLAYGROUND_BUTTON}}',
+            '',
+            description,
+            delimiter,
+          ];
+          fs.appendFileSync( process.env.GITHUB_OUTPUT, out.join( '\n' ) + '\n' );
+          console.log( JSON.stringify( blueprint, null, 2 ) );
+          NODE
 
-            const body = [
-              marker,
-              '### WordPress Playground preview',
-              '',
-              `**[Open this PR in WordPress Playground](${ url })** (${ process.env.HEAD_SHA.slice( 0, 7 ) })`,
-              '',
-              preview.description || 'Logs in as admin with this pull request\'s version of the plugin active.',
-            ].join( '\n' );
-
-            const comments = await github.paginate( github.rest.issues.listComments, { owner, repo, issue_number } );
-            const existing = comments.find( ( comment ) => comment.user.type === 'Bot' && comment.body.includes( marker ) );
-
-            if ( existing ) {
-              await github.rest.issues.updateComment( { owner, repo, comment_id: existing.id, body } );
-            } else {
-              await github.rest.issues.createComment( { owner, repo, issue_number, body } );
-            }
+      - name: Add the preview button
+        uses: WordPress/action-wp-playground-pr-preview@1b15093d61b5e98cdfeb31466f34ade495762cd7 # v4.0.0
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          mode: ${{ steps.blueprint.outputs.mode }}
+          blueprint: ${{ steps.blueprint.outputs.blueprint }}
+          description-template: ${{ steps.blueprint.outputs.template }}
+          comment-template: ${{ steps.blueprint.outputs.template }}
