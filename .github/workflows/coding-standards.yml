@@ -54,6 +54,10 @@ jobs:
         if: ${{ always() && steps.phpcs.outcome == 'failure' }}
         run: cs2pr ./phpcs-report.xml
 
+      - name: Ensure version-controlled files are not modified or deleted
+        if: steps.config.outputs.enabled
+        run: git diff --exit-code
+
   phpstan:
     name: PHP static analysis
     runs-on: ubuntu-latest
@@ -116,6 +120,13 @@ jobs:
         with:
           node-version: 24.x
           cache: 'npm'
+
+      - name: Log debug information
+        if: steps.config.outputs.enabled
+        run: |
+          npm --version
+          node --version
+          git --version
 
       - name: Install npm dependencies
         if: steps.config.outputs.enabled

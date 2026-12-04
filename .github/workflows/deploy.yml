@@ -1,7 +1,7 @@
 ##
 # Deploys a release tag to the WordPress.org plugin directory (SVN `trunk`,
 # `tags/X.Y.Z`, and `.wordpress-org` assets), after checking every version
-# number in the plugin matches the tag.
+# number in the plugin matches the tag and the minified files are built.
 ##
 name: Deploy to WordPress.org
 
@@ -77,6 +77,29 @@ jobs:
 
           if ( ! ok ) {
             console.log( `::error::Version numbers don't match the tag ${ process.env.TAG }.` );
+            process.exit( 1 );
+          }
+
+          // Every source file in `build` needs its minified file.
+          const path = require( 'path' );
+          const missing = [];
+          for ( const entry of config.build || [] ) {
+            if ( ! fs.existsSync( entry.src ) ) {
+              continue;
+            }
+            for ( const file of fs.readdirSync( entry.src ) ) {
+              if ( ! file.endsWith( `.${ entry.ext }` ) || file.endsWith( `.min.${ entry.ext }` ) ) {
+                continue;
+              }
+              const name = path.basename( file, `.${ entry.ext }` );
+              const built = path.join( entry.out, `${ name }${ entry.versioned ? `-${ tagVersion }` : '' }.min.${ entry.ext }` );
+              if ( ! fs.existsSync( built ) ) {
+                missing.push( built );
+              }
+            }
+          }
+          if ( missing.length ) {
+            console.log( `::error::Missing ${ missing.join( ', ' ) }; run npm run build.` );
             process.exit( 1 );
           }
 
