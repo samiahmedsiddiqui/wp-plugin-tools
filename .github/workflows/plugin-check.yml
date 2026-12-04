@@ -23,6 +23,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           path: source
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
