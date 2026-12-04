@@ -10,7 +10,7 @@ Plugins **call** the workflows here, so CI is updated in one place. Config files
 | --- | --- |
 | **CI** (`.github/workflows/ci.yml`) | PHP_CodeSniffer (WordPress Coding Standards + PHP compatibility), PHPStan, ESLint, Stylelint, a check that committed build files are up to date, PHPUnit integration tests on `@wordpress/env` across WordPress and PHP versions, and WordPress.org's Plugin Check on the files that ship. |
 | **Playground preview** (`.github/workflows/pr-preview.yml`) | A comment on every pull request with a link that opens WordPress Playground with the pull request's version of the plugin. |
-| **Deploy** (`.github/workflows/deploy.yml`) | Publishing a GitHub release checks every version number matches the tag and deploys to WordPress.org (SVN `trunk`, `tags/X.Y.Z`, and `.wordpress-org` banners, icons and screenshots). |
+| **Deploy** (`.github/workflows/deploy.yml`) | Publishing a GitHub release checks every version number matches the tag and every minified file is built, and deploys to WordPress.org (SVN `trunk`, `tags/X.Y.Z`, and `.wordpress-org` banners, icons and screenshots). |
 | **Build** (`build.mjs`) | Minifies CSS and JS with esbuild, optionally with the version in the file name. |
 | **Dependabot** | Monthly updates for GitHub Actions, npm, and Composer. |
 | **Starter files** | phpcs, PHPStan, PHPUnit and wp-env config, a first test, issue forms, a pull request template, and `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`. |
