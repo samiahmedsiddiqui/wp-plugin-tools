@@ -12,7 +12,7 @@ Plugins **call** the workflows here, so CI is updated in one place. Config files
 | **Playground preview** (`.github/workflows/pr-preview.yml`) | A WordPress Playground button on every pull request, including fork and Dependabot pull requests, that opens Playground with the pull request's version of the plugin. Uses WordPress's [action-wp-playground-pr-preview](https://github.com/WordPress/action-wp-playground-pr-preview). |
 | **Deploy** (`.github/workflows/deploy.yml`) | Publishing a GitHub release checks every version number matches the tag and every minified file is built, deploys to WordPress.org (SVN `trunk`, `tags/X.Y.Z`, and `.wordpress-org` banners, icons and screenshots), and attaches the plugin zip to the release. A version already on WordPress.org isn't deployed again. Plugins that aren't on WordPress.org can release on GitHub only. A manual dry run, or a pull request that changes the workflow, checks everything without publishing. |
 | **Build** (`build.mjs`) | Minifies CSS and JS with esbuild, optionally with the version in the file name. |
-| **Dependabot** | Monthly updates for GitHub Actions, npm, and Composer. |
+| **Dependabot** | Monthly updates for GitHub Actions, and security updates for npm and Composer. Tool version updates come from this repository through the sync (see [Updating](#updating)). |
 | **Starter files** | phpcs, PHPStan, PHPUnit and wp-env config, a first test, issue forms, a pull request template, and `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`. |
 | **Repository settings** (`bin/setup-repo.sh`) | Squash-only merges, rulesets protecting the default branch and release tags, secret scanning and push protection, private vulnerability reporting, CodeQL, and Dependabot security updates. |
 
@@ -65,6 +65,8 @@ Create the plugin's repository with at least its main PHP file (with the `Plugin
 ## Updating
 
 Workflows are referenced as `@v1`, so plugins get fixes to the shared workflows automatically. To pick up config, template, or dependency updates, pull this repository and run the sync again; files a plugin has customized are kept.
+
+Tool versions are maintained here, not in each plugin. Dependabot opens version updates for the tools in this repository, and the sync copies the pinned versions into each plugin. A plugin's own Dependabot only opens security updates for npm and Composer, because a version bump merged in a plugin would be overwritten by its next sync. Security updates still reach each plugin directly, from its own lock files.
 
 ## Configuration
 
