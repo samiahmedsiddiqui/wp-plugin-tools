@@ -63,11 +63,11 @@ step "Ruleset: protect the default branch"
 DEFAULT_BRANCH=$(gh api "$API" --jq .default_branch)
 SHA=$(gh api "$API/commits/$DEFAULT_BRANCH" --jq .sha)
 # Required checks: every check CI (GitHub Actions) reported on the latest commit,
-# except the Playground preview and CodeQL's own checks.
+# except the Playground preview, CodeQL's own checks, config readers and deploys.
 CHECKS=$(gh api "$API/commits/$SHA/check-runs?per_page=100" --jq '
 	[ .check_runs[]
 		| select(.app.slug == "github-actions")
-		| select(.name | test("Playground|preview|CodeQL|Analyze|Read test matrix|Deploy"; "i") | not)
+		| select(.name | test("Playground|preview|CodeQL|Analyze|Read test matrix|Read PHP syntax|Deploy"; "i") | not)
 		| { context: .name, integration_id: .app.id } ]
 	| unique_by(.context)')
 if [[ "$CHECKS" == "[]" ]]; then
