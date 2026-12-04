@@ -8,10 +8,10 @@
 # `preview.description` (text under the button), and `preview.mode`
 # (`append-to-description`, the default, or `comment`).
 #
-# Called on `pull_request_target`, so fork and Dependabot pull requests get a
-# token that can update the pull request. That's safe here because no pull
-# request code is checked out or run: the config comes from the base branch,
-# and Playground fetches the pull request branch in the reviewer's browser.
+# Called on `pull_request`. Pull requests from forks and Dependabot get a
+# read-only token that can't update the pull request, so they're skipped. No
+# pull request code is run here: the config is read as data, and Playground
+# fetches the pull request branch in the reviewer's browser.
 ##
 name: Playground preview
 
@@ -23,6 +23,8 @@ permissions: {}
 jobs:
   preview:
     name: Add Playground preview button
+    # Fork and Dependabot pull requests can't update the pull request.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,7 +32,7 @@ jobs:
       pull-requests: write
 
     steps:
-      # The base branch's config only; never the pull request's code.
+      # The config file only; nothing from the pull request is run.
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
