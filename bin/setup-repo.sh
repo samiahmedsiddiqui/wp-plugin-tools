@@ -73,6 +73,7 @@ CHECKS=$(gh api "$API/commits/$SHA/check-runs?per_page=100" --jq '
 if [[ "$CHECKS" == "[]" ]]; then
 	echo "  No CI checks found on $DEFAULT_BRANCH yet; the ruleset requires none. Run this again after the first CI run."
 else
+	# shellcheck disable=SC2016 # JavaScript template literal, not shell.
 	CHECKS="$CHECKS" node -e 'JSON.parse(process.env.CHECKS).forEach((c) => console.log(`  Required: ${c.context}`))'
 fi
 
