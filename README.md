@@ -18,7 +18,7 @@ Plugins **call** the workflows here, so CI is updated in one place. Config files
 
 ## Requirements
 
-* Node.js 20.19 or later, Composer, and PHP 7.4 or later for the tooling.
+* Node.js 22.13 or later, Composer, and PHP 7.4 or later for the tooling.
 * Docker, to run the integration tests locally.
 * The [GitHub CLI](https://cli.github.com/) (`gh`), signed in, for `bin/setup-repo.sh`.
 
@@ -115,7 +115,7 @@ Workflows are referenced as `@v1`, so plugins get fixes to the shared workflows 
 
 * **Managed** files (`templates/managed`) are replaced on every sync: the workflow callers, `dependabot.yml`, `build.mjs`, and `eslint.config.mjs`. Configure them through `.wp-plugin-tools.json` rather than editing them.
 * **Seed** files (`templates/seed`) are created only if the plugin doesn't have one: phpcs, PHPStan, PHPUnit and wp-env config, tests, issue forms, and community docs. Edit them freely.
-* `package.json` and `composer.json` are **merged**: tool dependencies, scripts, and settings are added or updated, and everything else is kept. Tool versions come from this repository's `package.json` and `composer.json`.
+* `package.json` and `composer.json` are **merged**: tool dependencies, npm `overrides`, scripts, and settings are added or updated, and everything else is kept. Tool versions come from this repository's `package.json` and `composer.json`.
 
 ## Required checks
 

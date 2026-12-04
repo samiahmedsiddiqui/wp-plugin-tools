@@ -174,6 +174,10 @@ pkg.private ??= true;
 pkg.engines = { ...pkg.engines, ...toolsPackage.engines };
 pkg.scripts = { ...pkg.scripts, ...scripts.npm };
 pkg.devDependencies = { ...pkg.devDependencies, ...toolsPackage.devDependencies };
+// Patched versions of vulnerable packages the tools pull in.
+if ( toolsPackage.overrides ) {
+	pkg.overrides = { ...pkg.overrides, ...toolsPackage.overrides };
+}
 // gulp and its plugins are replaced by build.mjs.
 for ( const dep of Object.keys( pkg.devDependencies ) ) {
 	if ( dep === 'gulp' || dep.startsWith( 'gulp-' ) ) {

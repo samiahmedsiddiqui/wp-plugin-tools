@@ -10,7 +10,7 @@ Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Development
 
-You need Node.js 20.19 or later, Composer, and Docker (for the tests).
+You need Node.js 22.13 or later, Composer, and Docker (for the tests).
 
 ```bash
 npm install
