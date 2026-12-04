@@ -1,6 +1,7 @@
 ##
-# Coding standards for a WordPress plugin: PHP_CodeSniffer, PHPStan,
-# ESLint and Stylelint, and a check that committed build files are up to date.
+# Coding standards for a WordPress plugin: PHP_CodeSniffer, PHPStan, a Composer
+# security audit, ESLint and Stylelint, a check that committed build files are
+# up to date, and optionally `php -l` on the PHP versions in `lint.phpSyntax`.
 #
 # Steps for a tool the plugin doesn't use are skipped, but every job still
 # reports its status, so the checks can be required by a ruleset.
@@ -23,6 +24,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
       - name: Find PHP_CodeSniffer config
@@ -68,6 +70,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
       - name: Find PHPStan config
@@ -89,6 +92,15 @@ jobs:
         if: steps.config.outputs.enabled
         run: composer install --no-interaction --no-progress
 
+      - name: Check Composer dependencies for known vulnerabilities
+        if: steps.config.outputs.enabled
+        run: |
+          if [ -f composer.lock ]; then
+            composer audit --locked
+          else
+            composer audit
+          fi
+
       - name: Run PHPStan
         if: steps.config.outputs.enabled
         run: vendor/bin/phpstan analyse --memory-limit=1G --error-format=github
@@ -103,6 +115,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
       - name: Find package.json
@@ -143,3 +156,70 @@ jobs:
       - name: Ensure committed build files are up to date
         if: steps.config.outputs.enabled
         run: git diff --exit-code
+
+  syntax-matrix:
+    name: Read PHP syntax versions
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+      enabled: ${{ steps.read.outputs.enabled }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .wp-plugin-tools.json
+          sparse-checkout-cone-mode: false
+          show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
+
+      - name: Read .wp-plugin-tools.json
+        id: read
+        run: |
+          node <<'EOF'
+          const fs = require( 'fs' );
+          const config = fs.existsSync( '.wp-plugin-tools.json' ) ? JSON.parse( fs.readFileSync( '.wp-plugin-tools.json', 'utf8' ) ) : {};
+          const versions = ( config.lint && config.lint.phpSyntax ) || [];
+          const out = [
+            `matrix=${ JSON.stringify( { php: versions.length ? versions.map( String ) : [ 'none' ] } ) }`,
+            `enabled=${ versions.length > 0 }`,
+          ];
+          fs.appendFileSync( process.env.GITHUB_OUTPUT, out.join( '\n' ) + '\n' );
+          console.log( out.join( '\n' ) );
+          EOF
+
+  syntax:
+    name: PHP ${{ matrix.php }} syntax
+    needs: syntax-matrix
+    if: needs.syntax-matrix.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON( needs.syntax-matrix.outputs.matrix ) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+          tools: none
+
+      - name: Check syntax
+        run: |
+          status=0
+          while IFS= read -r -d '' file; do
+            php -l "$file" > /dev/null || { php -l "$file"; status=1; }
+          done < <(find . -name '*.php' -not -path './vendor/*' -not -path './node_modules/*' -print0)
+          exit $status

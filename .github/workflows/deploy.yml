@@ -1,9 +1,14 @@
 ##
-# Deploys a release tag to the WordPress.org plugin directory (SVN `trunk`,
-# `tags/X.Y.Z`, and `.wordpress-org` assets), after checking every version
-# number in the plugin matches the tag and the minified files are built.
+# Releases a plugin: checks every version number matches the tag and the
+# minified files are built, deploys to the WordPress.org plugin directory (SVN
+# `trunk`, `tags/X.Y.Z`, and `.wordpress-org` assets), and attaches the plugin
+# zip to the GitHub release.
+#
+# `.wp-plugin-tools.json` can set `deploy.wordpressOrg: false` for a plugin that
+# is only released on GitHub, and `deploy.attachZip: false` to skip the zip.
+# A dry run checks and builds everything but publishes nothing.
 ##
-name: Deploy to WordPress.org
+name: Deploy
 
 on:
   workflow_call:
@@ -12,11 +17,17 @@ on:
         description: 'Release tag to deploy (e.g. v1.2.3). Defaults to the published release.'
         type: string
         required: false
+      dry-run:
+        description: 'Check and build everything, but publish nothing.'
+        type: boolean
+        required: false
+        default: false
     secrets:
+      # Not needed for a dry run or a GitHub-only plugin.
       SVN_USERNAME:
-        required: true
+        required: false
       SVN_PASSWORD:
-        required: true
+        required: false
 
 permissions: {}
 
@@ -24,27 +35,32 @@ jobs:
   deploy:
     name: Deploy release
     runs-on: ubuntu-latest
+    # Created on first use. Its secrets win over repository secrets, and required reviewers approve each deploy.
+    environment: wordpress-org
     permissions:
-      contents: read
+      # Lets the job attach the plugin zip to the release.
+      contents: write
 
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      DRY_RUN: ${{ ( inputs.dry-run || github.event_name == 'pull_request' ) && 'true' || 'false' }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           ref: ${{ env.TAG }}
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
-      # Stops before publishing if any version number disagrees with the tag.
+      # Stops before publishing if any version number disagrees with the tag, or a minified file is missing.
       - name: Check version numbers
         id: version
         run: |
           node <<'EOF'
           const fs = require( 'fs' );
           const config = fs.existsSync( '.wp-plugin-tools.json' ) ? JSON.parse( fs.readFileSync( '.wp-plugin-tools.json', 'utf8' ) ) : {};
-          const tagVersion = process.env.TAG.replace( /^v/, '' );
+          const tag = process.env.TAG || '';
           const slug = config.slug || process.env.GITHUB_REPOSITORY.split( '/' )[ 1 ];
           const mainFile = config.mainFile || `${ slug }.php`;
 
@@ -65,6 +81,8 @@ jobs:
             found[ extra.file ] = read( extra.file, extra.pattern );
           }
 
+          // Without a tag (a dry run), every version must match the plugin header.
+          const tagVersion = tag ? tag.replace( /^v/, '' ) : found[ `${ mainFile } header` ];
           let ok = true;
           for ( const [ where, version ] of Object.entries( found ) ) {
             if ( version === null ) {
@@ -76,7 +94,7 @@ jobs:
           }
 
           if ( ! ok ) {
-            console.log( `::error::Version numbers don't match the tag ${ process.env.TAG }.` );
+            console.log( `::error::Version numbers don't match ${ tag ? `the tag ${ tag }` : 'each other' }.` );
             process.exit( 1 );
           }
 
@@ -103,14 +121,63 @@ jobs:
             process.exit( 1 );
           }
 
-          fs.appendFileSync( process.env.GITHUB_OUTPUT, `version=${ tagVersion }\nslug=${ slug }\n` );
+          const deploy = config.deploy || {};
+          const out = [
+            `version=${ tagVersion }`,
+            `slug=${ slug }`,
+            `wordpress-org=${ deploy.wordpressOrg !== false }`,
+            `attach-zip=${ deploy.attachZip !== false }`,
+          ];
+          fs.appendFileSync( process.env.GITHUB_OUTPUT, out.join( '\n' ) + '\n' );
+          console.log( out.join( '\n' ) );
           EOF
+
+      # A version already in the plugin directory is never deployed again.
+      - name: Check the plugin directory
+        id: directory
+        if: steps.version.outputs.wordpress-org == 'true'
+        env:
+          SLUG: ${{ steps.version.outputs.slug }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://plugins.svn.wordpress.org/${SLUG}/tags/${VERSION}/")
+          case "$code" in
+            200) echo "Version ${VERSION} is already on WordPress.org; nothing to deploy."; echo "exists=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "Version ${VERSION} is new." ;;
+            *) echo "::error::Couldn't check the plugin directory (HTTP ${code})."; exit 1 ;;
+          esac
 
       # Publishes the files `git archive` would ship, honoring .gitattributes export-ignore.
       - name: Deploy to WordPress.org
+        if: steps.version.outputs.wordpress-org == 'true' && steps.directory.outputs.exists != 'true'
         uses: 10up/action-wordpress-plugin-deploy@54bd289b8525fd23a5c365ec369185f2966529c2 # 2.3.0
         env:
-          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
-          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          # A dry run never commits, so it works before the secrets are set.
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME || 'dry-run' }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD || 'dry-run' }}
           SLUG: ${{ steps.version.outputs.slug }}
           VERSION: ${{ steps.version.outputs.version }}
+        with:
+          dry-run: ${{ env.DRY_RUN }}
+
+      # The same files as the WordPress.org deploy, in a folder named after the slug.
+      - name: Build the plugin zip
+        id: zip
+        if: steps.version.outputs.attach-zip == 'true'
+        env:
+          SLUG: ${{ steps.version.outputs.slug }}
+        run: |
+          git archive --format=zip --prefix="$SLUG/" -o "$SLUG.zip" HEAD
+          echo "path=$SLUG.zip" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the zip to the release
+        if: steps.zip.outputs.path && env.DRY_RUN != 'true' && env.TAG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_PATH: ${{ steps.zip.outputs.path }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_PATH" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "::warning::No GitHub release for $TAG, so the zip wasn't attached."
+          fi

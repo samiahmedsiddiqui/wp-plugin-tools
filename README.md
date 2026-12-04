@@ -8,9 +8,9 @@ Plugins **call** the workflows here, so CI is updated in one place. Config files
 
 | | What it does |
 | --- | --- |
-| **CI** (`.github/workflows/ci.yml`) | PHP_CodeSniffer (WordPress Coding Standards + PHP compatibility), PHPStan, ESLint, Stylelint, a check that committed build files are up to date, PHPUnit integration tests on `@wordpress/env` across WordPress and PHP versions, and WordPress.org's Plugin Check on the files that ship. |
+| **CI** (`.github/workflows/ci.yml`) | PHP_CodeSniffer (WordPress Coding Standards + PHP compatibility), PHPStan, a Composer security audit, ESLint, Stylelint, a check that committed build files are up to date, PHPUnit integration tests on `@wordpress/env` across WordPress and PHP versions, and WordPress.org's Plugin Check on the files that ship. Optionally, `php -l` on a list of PHP versions and unit tests without WordPress. |
 | **Playground preview** (`.github/workflows/pr-preview.yml`) | A comment on every pull request with a link that opens WordPress Playground with the pull request's version of the plugin. |
-| **Deploy** (`.github/workflows/deploy.yml`) | Publishing a GitHub release checks every version number matches the tag and every minified file is built, and deploys to WordPress.org (SVN `trunk`, `tags/X.Y.Z`, and `.wordpress-org` banners, icons and screenshots). |
+| **Deploy** (`.github/workflows/deploy.yml`) | Publishing a GitHub release checks every version number matches the tag and every minified file is built, deploys to WordPress.org (SVN `trunk`, `tags/X.Y.Z`, and `.wordpress-org` banners, icons and screenshots), and attaches the plugin zip to the release. A version already on WordPress.org isn't deployed again. Plugins that aren't on WordPress.org can release on GitHub only. A manual dry run, or a pull request that changes the workflow, checks everything without publishing. |
 | **Build** (`build.mjs`) | Minifies CSS and JS with esbuild, optionally with the version in the file name. |
 | **Dependabot** | Monthly updates for GitHub Actions, npm, and Composer. |
 | **Starter files** | phpcs, PHPStan, PHPUnit and wp-env config, a first test, issue forms, a pull request template, and `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`. |
@@ -56,7 +56,7 @@ This works the same for a new or an existing plugin. Existing code, and any conf
 
    Run it after the first green CI run on the default branch, so the ruleset can require those checks.
 
-5. For deploys, add the `SVN_USERNAME` and `SVN_PASSWORD` repository secrets. `SVN_PASSWORD` is the SVN password from your WordPress.org profile (**Edit Profile → Account & Security**), not your login password.
+5. For deploys to WordPress.org, add the `SVN_USERNAME` and `SVN_PASSWORD` secrets, either to the repository or to the `wordpress-org` environment. The environment is created on the first deploy; add required reviewers to it to approve each deploy. `SVN_PASSWORD` is the SVN password from your WordPress.org profile (**Edit Profile → Account & Security**), not your login password.
 
 ### Starting a new plugin
 
@@ -85,8 +85,13 @@ Workflows are referenced as `@v1`, so plugins get fixes to the shared workflows 
 		"matrix": [
 			{ "wp": "6.0", "php": "7.4" },
 			{ "wp": "latest", "php": "8.4" }
-		]
+		],
+		"environment": "cli",
+		"phpunitConfig": "phpunit.xml.dist",
+		"unit": { "php": [ "7.4", "8.4" ], "command": "composer test", "extensions": [ "dom" ] }
 	},
+	"lint": { "phpSyntax": [ "7.4", "8.0", "8.4" ] },
+	"deploy": { "wordpressOrg": true, "attachZip": true },
 	"eslint": { "globals": [ "myPluginSettings" ] },
 	"versionFiles": [
 		{ "file": "includes/class-my-plugin.php", "pattern": "public \\$version = '([^']+)';" }
@@ -106,6 +111,10 @@ Workflows are referenced as `@v1`, so plugins get fixes to the shared workflows 
 | `requires` | PHP_CodeSniffer's PHP and WordPress compatibility checks, and PHPStan's PHP versions. |
 | `build` | What `npm run build` minifies. `versioned` adds the version from `package.json` to file names and removes older ones. |
 | `tests.matrix` | WordPress and PHP versions for PHPUnit. The WordPress test suite needs WordPress 5.9+ and PHP 7.4+. |
+| `tests.environment`, `tests.phpunitConfig` | Which wp-env site runs PHPUnit: `cli` (default) or `tests-cli`, and a PHPUnit config other than `phpunit.xml.dist`. |
+| `tests.unit` | Unit tests without WordPress: the PHP versions, the command (default `composer test`), and PHP extensions. Off unless `php` is set. |
+| `lint.phpSyntax` | PHP versions to run `php -l` on every PHP file with. Off unless set. |
+| `deploy` | `wordpressOrg: false` releases on GitHub only, with no SVN deploy. `attachZip: false` skips attaching the plugin zip to the release. |
 | `eslint` | Extra `globals` and `ignores`. |
 | `versionFiles` | More places the version must match the release tag; the pattern's first group is the version. |
 | `preview` | The Playground preview's landing page, setup PHP for sample content, and description. |
@@ -126,6 +135,7 @@ These are the check names `bin/setup-repo.sh` finds on a plugin's default branch
 * `Coding standards / JavaScript and CSS coding standards`
 * `PHPUnit / WordPress {version} on PHP {version}`, one per `tests.matrix` row
 * `Plugin Check / Run Plugin Check`
+* `Coding standards / PHP {version} syntax` and `PHPUnit / Unit tests on PHP {version}`, if `lint.phpSyntax` or `tests.unit` is set
 
 If you change `tests.matrix`, run `bin/setup-repo.sh` again after CI has run with the new matrix, so the ruleset requires the new check names.
 

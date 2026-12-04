@@ -1,8 +1,10 @@
 ##
 # PHPUnit integration tests on @wordpress/env, across the WordPress and PHP
-# versions listed under `tests.matrix` in `.wp-plugin-tools.json`.
+# versions listed under `tests.matrix` in `.wp-plugin-tools.json`, and optional
+# unit tests without WordPress on the PHP versions in `tests.unit.php`.
 #
-# Skipped (but still reported) when the plugin has no PHPUnit config.
+# Integration tests are skipped (but still reported) when the plugin has no
+# PHPUnit config.
 ##
 name: PHPUnit
 
@@ -21,11 +23,18 @@ jobs:
       matrix: ${{ steps.read.outputs.matrix }}
       slug: ${{ steps.read.outputs.slug }}
       enabled: ${{ steps.read.outputs.enabled }}
+      environment: ${{ steps.read.outputs.environment }}
+      phpunit-config: ${{ steps.read.outputs.phpunit-config }}
+      unit-matrix: ${{ steps.read.outputs.unit-matrix }}
+      unit-enabled: ${{ steps.read.outputs.unit-enabled }}
+      unit-command: ${{ steps.read.outputs.unit-command }}
+      unit-extensions: ${{ steps.read.outputs.unit-extensions }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
       - name: Read .wp-plugin-tools.json
@@ -37,11 +46,22 @@ jobs:
           const matrix = ( config.tests && config.tests.matrix ) || [
             { wp: 'latest', php: '8.4' },
           ];
-          const enabled = fs.existsSync( 'phpunit.xml.dist' ) || fs.existsSync( 'phpunit.xml' );
+          const tests = config.tests || {};
+          const phpunitConfig = tests.phpunitConfig || '';
+          const enabled = phpunitConfig ? fs.existsSync( phpunitConfig ) : fs.existsSync( 'phpunit.xml.dist' ) || fs.existsSync( 'phpunit.xml' );
+          const unit = tests.unit || {};
+          const unitPhp = ( unit.php || [] ).map( String );
           const out = [
             `matrix=${ JSON.stringify( { include: matrix } ) }`,
             `slug=${ config.slug || process.env.GITHUB_REPOSITORY.split( '/' )[ 1 ] }`,
             `enabled=${ enabled }`,
+            // `cli` is the development site; `tests-cli` the separate tests site.
+            `environment=${ tests.environment || 'cli' }`,
+            `phpunit-config=${ phpunitConfig }`,
+            `unit-matrix=${ JSON.stringify( { php: unitPhp.length ? unitPhp : [ 'none' ] } ) }`,
+            `unit-enabled=${ unitPhp.length > 0 }`,
+            `unit-command=${ unit.command || 'composer test' }`,
+            `unit-extensions=${ ( unit.extensions || [] ).join( ', ' ) }`,
           ];
           fs.appendFileSync( process.env.GITHUB_OUTPUT, out.join( '\n' ) + '\n' );
           console.log( out.join( '\n' ) );
@@ -51,6 +71,7 @@ jobs:
     name: WordPress ${{ matrix.wp }} on PHP ${{ matrix.php }}
     needs: matrix
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -67,6 +88,7 @@ jobs:
         if: needs.matrix.outputs.enabled == 'true'
         uses: actions/checkout@v7
         with:
+          persist-credentials: false
           show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
 
       - name: Set up PHP
@@ -99,6 +121,48 @@ jobs:
 
       - name: Run PHPUnit
         if: needs.matrix.outputs.enabled == 'true'
-        run: npx wp-env run cli --env-cwd="wp-content/plugins/$SLUG" vendor/bin/phpunit
+        run: npx wp-env run "$ENVIRONMENT" --env-cwd="wp-content/plugins/$SLUG" vendor/bin/phpunit ${PHPUNIT_CONFIG:+-c "$PHPUNIT_CONFIG"}
         env:
           SLUG: ${{ needs.matrix.outputs.slug }}
+          ENVIRONMENT: ${{ needs.matrix.outputs.environment }}
+          PHPUNIT_CONFIG: ${{ needs.matrix.outputs.phpunit-config }}
+
+      - name: Show the debug log
+        if: ${{ failure() && needs.matrix.outputs.enabled == 'true' }}
+        run: npx wp-env run "$ENVIRONMENT" cat wp-content/debug.log || true
+        env:
+          ENVIRONMENT: ${{ needs.matrix.outputs.environment }}
+
+  unit:
+    name: Unit tests on PHP ${{ matrix.php }}
+    needs: matrix
+    if: needs.matrix.outputs.unit-enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON( needs.matrix.outputs.unit-matrix ) }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ${{ needs.matrix.outputs.unit-extensions }}
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-progress
+
+      - name: Run the unit tests
+        run: bash -c "$UNIT_COMMAND"
+        env:
+          UNIT_COMMAND: ${{ needs.matrix.outputs.unit-command }}
