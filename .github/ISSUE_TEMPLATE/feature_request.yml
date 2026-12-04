@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest something the shared tooling should do.
+labels: [ "enhancement" ]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like wp-plugin-tools to do?
+      description: The problem this solves, and for which kind of plugin.
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it today?
+      description: For example, a workflow a plugin keeps outside wp-plugin-tools.

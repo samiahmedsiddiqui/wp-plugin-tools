@@ -1,0 +1,59 @@
+name: Bug report
+description: Report a shared workflow, the sync, or a template that doesn't work as expected.
+labels: [ "bug" ]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. For security vulnerabilities, please use [private vulnerability reporting](https://github.com/samiahmedsiddiqui/wp-plugin-tools/security/advisories/new) instead.
+
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options:
+        - CI (coding standards, PHPUnit, Plugin Check)
+        - Deploy
+        - Playground preview
+        - Sync (bin/sync.mjs) or templates
+        - Repository settings (bin/setup-repo.sh)
+        - Something else
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The tag or commit the plugin uses, e.g. `v1` or `v1.0.0`.
+    validations:
+      required: true
+
+  - type: input
+    id: run
+    attributes:
+      label: Plugin repository or workflow run
+      description: A link to the failing run or the plugin, if it's public.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected, and what happened instead. Include error messages or log lines.
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: .wp-plugin-tools.json
+      description: The plugin's config, if it's relevant.
+      render: json
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I checked the problem still happens with the latest `v1` release.
+          required: true
