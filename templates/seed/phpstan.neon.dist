@@ -9,7 +9,8 @@ parameters:
 		- .
 	excludePaths:
 		- .phpstan
-		- node_modules
+		# Not installed in the PHP-only CI job.
+		- node_modules (?)
 		- tests
 		- vendor
 	bootstrapFiles:
