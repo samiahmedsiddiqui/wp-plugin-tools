@@ -3,9 +3,9 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "{{defaultBranch}}" ]
   pull_request:
-    branches: [ "main" ]
+    branches: [ "{{defaultBranch}}" ]
   workflow_dispatch:
 
 concurrency:
