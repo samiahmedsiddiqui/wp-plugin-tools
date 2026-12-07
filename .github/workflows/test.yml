@@ -64,6 +64,19 @@ jobs:
           git init -q && git remote add origin https://github.com/samiahmedsiddiqui/fixture-plugin.git
           node "$GITHUB_WORKSPACE/bin/sync.mjs" .
           node -e "const c = require('./.wp-plugin-tools.json'); if (c.slug !== 'fixture-plugin' || c.requires.wp !== '6.0') process.exit(1)"
+          grep -q 'branches: \[ "main" \]' .github/workflows/ci.yml
+
+      - name: Sync with another default branch
+        run: |
+          cp -r tests/fixture-plugin "$RUNNER_TEMP/master-plugin"
+          cd "$RUNNER_TEMP/master-plugin"
+          git init -q && git remote add origin https://github.com/samiahmedsiddiqui/fixture-plugin.git
+          git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master
+          node "$GITHUB_WORKSPACE/bin/sync.mjs" .
+          test "$(grep -c 'branches: \[ "master" \]' .github/workflows/ci.yml)" = 2
+          node -e "const f = './.wp-plugin-tools.json', c = require(f); c.defaultBranch = 'trunk'; require('fs').writeFileSync(f, JSON.stringify(c))"
+          node "$GITHUB_WORKSPACE/bin/sync.mjs" .
+          test "$(grep -c 'branches: \[ "trunk" \]' .github/workflows/ci.yml)" = 2
 
       - name: Install dependencies
         working-directory: ${{ runner.temp }}/fixture-plugin

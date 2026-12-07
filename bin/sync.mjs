@@ -111,7 +111,18 @@ function repoFromGit() {
 	}
 }
 
+// The branch CI runs on: origin's default branch, or `main` when there's no remote HEAD.
+function defaultBranchFromGit() {
+	try {
+		const ref = execSync( 'git symbolic-ref --short refs/remotes/origin/HEAD', { cwd: root, stdio: [ 'ignore', 'pipe', 'ignore' ] } ).toString().trim();
+		return ref.replace( /^origin\//, '' ) || null;
+	} catch {
+		return null;
+	}
+}
+
 const repo = config.repo || repoFromGit() || `OWNER/${ config.slug }`;
+const defaultBranch = config.defaultBranch || defaultBranchFromGit() || 'main';
 const minPhp = String( config.requires?.php || '7.4' );
 const [ phpMajor, phpMinor = '0' ] = minPhp.split( '.' );
 const vars = {
@@ -125,6 +136,7 @@ const vars = {
 	phpstanMinPhp: String( Math.max( 70100, Number( phpMajor ) * 10000 + Number( phpMinor ) * 100 ) ),
 	repo,
 	owner: repo.split( '/' )[ 0 ],
+	defaultBranch,
 	contact: config.contactUrl ? `the [contact form](${ config.contactUrl })` : `[GitHub](https://github.com/${ repo })`,
 };
 const fill = ( content ) => content.replace( /\{\{(\w+)\}\}/g, ( match, key ) => ( key in vars ? vars[ key ] : match ) );
