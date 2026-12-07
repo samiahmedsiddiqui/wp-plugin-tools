@@ -4,6 +4,9 @@
 # `trunk`, `tags/X.Y.Z`, and `.wordpress-org` assets), and attaches the plugin
 # zip to the GitHub release.
 #
+# An immutable release takes no assets once published, so the zip is skipped
+# with a notice; running Deploy manually on the draft release attaches it first.
+#
 # `.wp-plugin-tools.json` can set `deploy.wordpressOrg: false` for a plugin that
 # is only released on GitHub, and `deploy.attachZip: false` to skip the zip.
 # A dry run checks and builds everything but publishes nothing.
@@ -176,8 +179,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ZIP_PATH: ${{ steps.zip.outputs.path }}
         run: |
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP_PATH" --clobber --repo "$GITHUB_REPOSITORY"
-          else
+          # Finds drafts too, which can still take assets.
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "::warning::No GitHub release for $TAG, so the zip wasn't attached."
+            exit 0
           fi
+
+          # A published immutable release can't take new assets; drafts aren't found here, so they read as false.
+          immutable=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" -q '.immutable' 2>/dev/null || echo false)
+          if [ "$immutable" = "true" ]; then
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -Fqx "$(basename "$ZIP_PATH")"; then
+              echo "The zip is already attached to $TAG."
+            else
+              echo "::notice::$TAG is an immutable release, so the zip can't be attached after publishing. To attach it, run Deploy manually on a draft release before publishing it."
+            fi
+            exit 0
+          fi
+
+          gh release upload "$TAG" "$ZIP_PATH" --clobber --repo "$GITHUB_REPOSITORY"
