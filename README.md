@@ -115,7 +115,7 @@ Tool versions are maintained here, not in each plugin. Dependabot opens version 
 | Key | Used for |
 | --- | --- |
 | `slug`, `name`, `mainFile`, `textDomain` | Filling in templates; the WordPress.org slug for deploys and Plugin Check. |
-| `defaultBranch` | The branch CI runs on for pushes and pull requests. Optional: defaults to the remote's default branch (`origin/HEAD`), or `main` if that isn't set. |
+| `defaultBranch` | The branch CI runs on for pushes and pull requests. Optional: defaults to the remote's default branch, read from the remote itself (falling back to the clone's `origin/HEAD` when offline), or `main`. |
 | `requires` | PHP_CodeSniffer's PHP and WordPress compatibility checks, and PHPStan's PHP versions. |
 | `build` | What `npm run build` minifies. `versioned` adds the version from `package.json` to file names and removes older ones. |
 | `tests.matrix` | WordPress and PHP versions for PHPUnit. The WordPress test suite needs WordPress 5.9+ and PHP 7.4+. |

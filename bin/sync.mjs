@@ -114,14 +114,24 @@ function repoFromGit() {
 	}
 }
 
-// The branch CI runs on: origin's default branch, or `main` when there's no remote HEAD.
+// The branch CI runs on: asks the remote first, since a clone's origin/HEAD goes stale after a rename.
 function defaultBranchFromGit() {
+	const opts = { cwd: root, stdio: [ 'ignore', 'pipe', 'ignore' ], timeout: 15000 };
+	let local = null;
 	try {
-		const ref = execSync( 'git symbolic-ref --short refs/remotes/origin/HEAD', { cwd: root, stdio: [ 'ignore', 'pipe', 'ignore' ] } ).toString().trim();
-		return ref.replace( /^origin\//, '' ) || null;
-	} catch {
-		return null;
-	}
+		local = execSync( 'git symbolic-ref --short refs/remotes/origin/HEAD', opts ).toString().trim().replace( /^origin\//, '' ) || null;
+	} catch {}
+	try {
+		const out = execSync( 'git ls-remote --symref origin HEAD', opts ).toString();
+		const remote = out.match( /^ref: refs\/heads\/(\S+)\s+HEAD/m )?.[ 1 ];
+		if ( remote ) {
+			if ( local && local !== remote ) {
+				console.warn( `Note: origin's default branch is ${ remote }, but this clone has ${ local }. Fix with: git remote set-head origin -a` );
+			}
+			return remote;
+		}
+	} catch {}
+	return local;
 }
 
 const repo = config.repo || repoFromGit() || `OWNER/${ config.slug }`;
