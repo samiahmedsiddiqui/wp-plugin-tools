@@ -10,6 +10,10 @@
 # `.wp-plugin-tools.json` can set `deploy.wordpressOrg: false` for a plugin that
 # is only released on GitHub, and `deploy.attachZip: false` to skip the zip.
 # A dry run checks and builds everything but publishes nothing.
+#
+# `readme-assets-only` updates `readme.txt` (in `trunk` and the stable tag) and
+# `.wordpress-org` assets from the default branch, without a new version. It
+# only runs when the readme's Stable tag is already on WordPress.org.
 ##
 name: Deploy
 
@@ -25,6 +29,11 @@ on:
         type: boolean
         required: false
         default: false
+      readme-assets-only:
+        description: 'Update only readme.txt and .wordpress-org assets on WordPress.org, from the default branch.'
+        type: boolean
+        required: false
+        default: false
     secrets:
       # Not needed for a dry run or a GitHub-only plugin.
       SVN_USERNAME:
@@ -37,6 +46,7 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy release
+    if: ${{ ! inputs.readme-assets-only }}
     runs-on: ubuntu-latest
     # Created on first use. Its secrets win over repository secrets, and required reviewers approve each deploy.
     environment: wordpress-org
@@ -64,6 +74,10 @@ jobs:
           const fs = require( 'fs' );
           const config = fs.existsSync( '.wp-plugin-tools.json' ) ? JSON.parse( fs.readFileSync( '.wp-plugin-tools.json', 'utf8' ) ) : {};
           const tag = process.env.TAG || '';
+          if ( ! tag && process.env.DRY_RUN !== 'true' ) {
+            console.log( '::error::A deploy needs a release tag; only a dry run can go without one.' );
+            process.exit( 1 );
+          }
           const slug = config.slug || process.env.GITHUB_REPOSITORY.split( '/' )[ 1 ];
           const mainFile = config.mainFile || `${ slug }.php`;
 
@@ -197,3 +211,60 @@ jobs:
           fi
 
           gh release upload "$TAG" "$ZIP_PATH" --clobber --repo "$GITHUB_REPOSITORY"
+
+  readme-assets:
+    name: Update readme and assets
+    if: ${{ inputs.readme-assets-only }}
+    runs-on: ubuntu-latest
+    environment: wordpress-org
+    permissions:
+      contents: read
+
+    env:
+      DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+          show-progress: ${{ runner.debug == '1' && 'true' || 'false' }}
+
+      # The readme's Stable tag must already be released, or WordPress.org would serve trunk.
+      - name: Check the stable tag
+        id: stable
+        run: |
+          SLUG=$(node -p "try { require('./.wp-plugin-tools.json').slug || '' } catch (e) { '' }")
+          SLUG=${SLUG:-${GITHUB_REPOSITORY#*/}}
+          STABLE=$(grep -m 1 -E '^Stable tag:' readme.txt | awk '{print $NF}' | tr -d '\r')
+          code=$(curl -s -o /dev/null -w '%{http_code}' "https://plugins.svn.wordpress.org/${SLUG}/tags/${STABLE}/")
+          if [ "$code" != "200" ]; then
+            echo "::error::Stable tag ${STABLE} isn't on WordPress.org (HTTP ${code}); release it first."
+            exit 1
+          fi
+          echo "Stable tag ${STABLE} is on WordPress.org."
+          { echo "slug=$SLUG"; echo "stable=$STABLE"; } >> "$GITHUB_OUTPUT"
+
+      - name: Show the changes (dry run)
+        if: env.DRY_RUN == 'true'
+        env:
+          SLUG: ${{ steps.stable.outputs.slug }}
+          STABLE: ${{ steps.stable.outputs.stable }}
+        run: |
+          curl -sf "https://plugins.svn.wordpress.org/${SLUG}/tags/${STABLE}/readme.txt" -o live-readme.txt
+          echo "readme.txt changes against WordPress.org ${STABLE}:"
+          diff -u live-readme.txt readme.txt || true
+          echo
+          echo "Assets that would be synced:"
+          ls -1 .wordpress-org 2>/dev/null || echo "(none)"
+
+      # Copies only readme.txt and .wordpress-org; other changes wait for the next release.
+      - name: Update WordPress.org
+        if: env.DRY_RUN != 'true'
+        uses: 10up/action-wordpress-plugin-asset-update@2480306f6f693672726d08b5917ea114cb2825f7 # 2.2.0
+        env:
+          SVN_USERNAME: ${{ secrets.SVN_USERNAME }}
+          SVN_PASSWORD: ${{ secrets.SVN_PASSWORD }}
+          SLUG: ${{ steps.stable.outputs.slug }}
+          IGNORE_OTHER_FILES: true

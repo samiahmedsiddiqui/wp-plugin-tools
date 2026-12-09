@@ -14,7 +14,13 @@ brand-kit's [releasing steps](https://github.com/trunkcode/brand-kit/blob/main/d
 
 ## Without a new version
 
-`.wordpress-org` images and screenshots only reach WordPress.org with a deploy, and a version already on WordPress.org is never deployed again, assets included. New images go live with the next release.
+A normal deploy never deploys a version already on WordPress.org. To update only `readme.txt` (for example `Tested up to`) or the `.wordpress-org` images and screenshots, run **Deploy** manually with **readme-assets-only**:
+
+1. Merge the readme or image change to the default branch.
+2. Run **Deploy** with **readme-assets-only** and **dry-run** ticked. It shows the readme diff against the live version and the assets it would sync.
+3. Run it again without **dry-run**.
+
+It copies only `readme.txt` (to `trunk` and the stable tag) and `.wordpress-org` (to `assets/`); code changes wait for the next release. It refuses to run if the readme's `Stable tag` isn't already on WordPress.org, so a release in preparation can't go live by accident. Don't run it while the readme holds the next release's changelog.
 
 ## If something goes wrong
 
