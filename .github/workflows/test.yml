@@ -57,7 +57,12 @@ jobs:
         with:
           node-version: 24.x
 
+      - name: Check out brand-kit
+        run: git clone --depth 1 https://github.com/trunkcode/brand-kit.git "$RUNNER_TEMP/brand-kit"
+
       - name: Sync the tooling into the fixture plugin
+        env:
+          BRAND_KIT: ${{ runner.temp }}/brand-kit
         run: |
           cp -r tests/fixture-plugin "$RUNNER_TEMP/fixture-plugin"
           cd "$RUNNER_TEMP/fixture-plugin"
@@ -65,6 +70,8 @@ jobs:
           node "$GITHUB_WORKSPACE/bin/sync.mjs" .
           node -e "const c = require('./.wp-plugin-tools.json'); if (c.slug !== 'fixture-plugin' || c.requires.wp !== '6.0') process.exit(1)"
           grep -q 'branches: \[ "main" \]' .github/workflows/ci.yml
+          node -e "const b = require('./.brand-kit.json'); if (b.platform !== 'wordpress' || ! b.description) process.exit(1)"
+          test -f SECURITY.md && test -f .github/ISSUE_TEMPLATE/bug_report.yml && grep -q 'wordpress.org/plugins/fixture-plugin' SECURITY.md
 
       - name: Sync with another default branch
         run: |
@@ -96,6 +103,8 @@ jobs:
 
       - name: Sync again changes nothing
         working-directory: ${{ runner.temp }}/fixture-plugin
+        env:
+          BRAND_KIT: ${{ runner.temp }}/brand-kit
         run: |
           git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm synced
           node "$GITHUB_WORKSPACE/bin/sync.mjs" .

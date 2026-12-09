@@ -2,7 +2,7 @@
 /**
  * Applies wp-plugin-tools to a WordPress plugin repository, new or existing.
  *
- *   node bin/sync.mjs <plugin-dir> [--dry-run]
+ *   node bin/sync.mjs <plugin-dir> [--dry-run] [--brand-kit <dir>]
  *
  * - Creates `.wp-plugin-tools.json` from the plugin header if it's missing.
  * - Replaces managed files (templates/managed), filling in placeholders.
@@ -10,21 +10,24 @@
  * - Merges tool dependencies and scripts into package.json and composer.json.
  * - Adds required .gitattributes export-ignore and .gitignore entries.
  * - Lists files the tooling replaces, for you to delete.
+ * - Creates `.brand-kit.json` if it's missing, then runs brand-kit's sync for
+ *   the community files and licence. brand-kit defaults to `../brand-kit`.
  *
  * Run it again at any time to pick up tooling updates.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const toolsDir = path.dirname( path.dirname( fileURLToPath( import.meta.url ) ) );
 const args = process.argv.slice( 2 );
 const dryRun = args.includes( '--dry-run' );
-const target = args.find( ( arg ) => ! arg.startsWith( '--' ) );
+const brandKitFlag = args.indexOf( '--brand-kit' );
+const target = args.find( ( arg, i ) => ! arg.startsWith( '--' ) && ( -1 === brandKitFlag || i !== brandKitFlag + 1 ) );
 
 if ( ! target || ! fs.existsSync( target ) ) {
-	console.error( 'Usage: node bin/sync.mjs <plugin-dir> [--dry-run]' );
+	console.error( 'Usage: node bin/sync.mjs <plugin-dir> [--dry-run] [--brand-kit <dir>]' );
 	process.exit( 1 );
 }
 
@@ -137,7 +140,6 @@ const vars = {
 	repo,
 	owner: repo.split( '/' )[ 0 ],
 	defaultBranch,
-	contact: config.contactUrl ? `the [contact form](${ config.contactUrl })` : `[GitHub](https://github.com/${ repo })`,
 };
 const fill = ( content ) => content.replace( /\{\{(\w+)\}\}/g, ( match, key ) => ( key in vars ? vars[ key ] : match ) );
 
@@ -235,7 +237,7 @@ function ensureLines( file, lines, header, isPresent ) {
 // Dot files (/.*) cover .github, .wordpress-org, config files and .wp-plugin-tools.json.
 ensureLines(
 	'.gitattributes',
-	[ '/.*', 'build.mjs', 'eslint.config.mjs', 'composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'phpstan.neon.dist', 'phpunit.xml.dist', 'tests', 'README.md', 'SECURITY.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'ACCESSIBILITY.md', 'assets/css/src', 'assets/js/src' ]
+	[ '/.*', 'build.mjs', 'eslint.config.mjs', 'composer.json', 'composer.lock', 'package.json', 'package-lock.json', 'phpstan.neon.dist', 'phpunit.xml.dist', 'tests', 'README.md', 'SECURITY.md', 'SUPPORT.md', 'CONTRIBUTING.md', 'CODE_OF_CONDUCT.md', 'ACCESSIBILITY.md', 'design', 'assets/css/src', 'assets/js/src' ]
 		.map( ( entry ) => `${ entry.padEnd( 20 ) } export-ignore` ),
 	'Development files; not part of the plugin zip (wp-plugin-tools).',
 	// `/.*` itself can't be checked by path, so check a dot file it covers.
@@ -252,6 +254,42 @@ const otherWorkflows = exists( '.github/workflows' )
 	: [];
 const obsolete = [ 'gulpfile.js', '.eslintrc', '.eslintrc.js', '.eslintrc.json', '.eslintignore' ].filter( exists ).concat( otherWorkflows );
 
+// 7. brand-kit: product details, then the community files and licence.
+function readmeSummary() {
+	if ( ! exists( 'readme.txt' ) ) {
+		return '';
+	}
+	// The short description is the first plain line after the header fields.
+	const lines = fs.readFileSync( path.join( root, 'readme.txt' ), 'utf8' ).split( '\n' ).slice( 1 );
+	const start = lines.findIndex( ( line ) => '' === line.trim() );
+	return ( lines.slice( start ).find( ( line ) => line.trim() && ! line.startsWith( '=' ) ) || '' ).trim();
+}
+
+if ( ! exists( '.brand-kit.json' ) ) {
+	const brand = {
+		name: vars.name,
+		platform: 'wordpress',
+		description: readmeSummary(),
+		tagline: '',
+		author: { name: header( mainHeader, 'Author' ), url: header( mainHeader, 'Author URI' ) },
+		homepage: `https://wordpress.org/plugins/${ config.slug }/`,
+		topics: [ 'wordpress', 'wordpress-plugin' ],
+	};
+	if ( config.contactUrl ) {
+		brand.contactUrl = config.contactUrl;
+	}
+	write( '.brand-kit.json', JSON.stringify( brand, null, '\t' ) + '\n', 'detected; add a tagline and review' );
+}
+
+const brandKit = path.resolve( -1 !== brandKitFlag ? args[ brandKitFlag + 1 ] : process.env.BRAND_KIT || path.join( toolsDir, '../brand-kit' ) );
+const brandKitSync = path.join( brandKit, 'bin/sync.mjs' );
+let brandKitRan = false;
+if ( ! fs.existsSync( brandKitSync ) ) {
+	console.warn( `brand-kit not found at ${ brandKit }; skipped the community files.\nClone it next to wp-plugin-tools: git clone https://github.com/trunkcode/brand-kit.git\n` );
+} else if ( exists( '.brand-kit.json' ) ) {
+	brandKitRan = true;
+}
+
 // Report.
 console.log( `${ dryRun ? 'Dry run for' : 'Synced' } ${ vars.name } (${ root })\n` );
 for ( const [ label, list ] of [ [ 'Created', changes.created ], [ 'Updated', changes.updated ] ] ) {
@@ -264,5 +302,8 @@ if ( changes.kept.length ) {
 }
 if ( obsolete.length ) {
 	console.log( `Replaced by wp-plugin-tools; review and delete:\n${ obsolete.map( ( file ) => `  ${ file }` ).join( '\n' ) }\n` );
+}
+if ( brandKitRan ) {
+	execFileSync( process.execPath, [ brandKitSync, root, ...( dryRun ? [ '--dry-run' ] : [] ) ], { stdio: 'inherit' } );
 }
 console.log( 'Next: npm install && composer update && npm run build, then commit.' );
