@@ -10,12 +10,12 @@
 		"sync": "node bin/sync.mjs"
 	},
 	"devDependencies": {
-		"@wordpress/env": "12.3.0",
+		"@wordpress/env": "12.4.1",
 		"@wordpress/eslint-plugin": "29.0.0",
 		"@wordpress/stylelint-config": "27.3.0",
 		"esbuild": "0.28.2",
-		"eslint": "10.16.0",
-		"globals": "17.15.0"
+		"eslint": "10.17.0",
+		"globals": "17.15.1"
 	},
 	"overrides": {
 		"isomorphic-git": "^1.38.8",
