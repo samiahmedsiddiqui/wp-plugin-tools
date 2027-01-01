@@ -9,7 +9,7 @@
 		"phpcompatibility/phpcompatibility-wp": "2.1.8",
 		"phpstan/phpstan": "2.4.0",
 		"szepeviktor/phpstan-wordpress": "2.0.4",
-		"phpstan/extension-installer": "1.4.3",
+		"phpstan/extension-installer": "1.4.4",
 		"phpunit/phpunit": "9.6.39",
 		"yoast/phpunit-polyfills": "4.0.0"
 	},
